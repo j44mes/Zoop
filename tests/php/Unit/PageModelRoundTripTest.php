@@ -47,6 +47,28 @@ final class PageModelRoundTripTest extends TestCase {
 		$this->assertSame( $content->toArray(), $content->retainCodeMeasurements( null )->toArray() );
 	}
 
+	public function testObservedViaRoundTripsAndNormalisesValues(): void {
+		foreach ( array( 'server', 'browser', '' ) as $via ) {
+			$model = PageModel::fromArray( array_merge( $this->payload(), array( 'observed_via' => $via ) ) );
+			$this->assertSame( $via, $model->observedVia );
+			$this->assertSame( $via, $model->toArray()['observed_via'] );
+			$again = PageModel::fromArray( json_decode( (string) json_encode( $model->toArray() ), true ) );
+			$this->assertSame( $via, $again->observedVia );
+			$this->assertSame( $model->toArray(), $again->toArray() );
+		}
+
+		$unknown = PageModel::fromArray( array_merge( $this->payload(), array( 'observed_via' => 'proxy' ) ) );
+		$this->assertSame( '', $unknown->observedVia );
+
+		$server  = PageModel::fromArray( array_merge( $this->payload(), array( 'observed_via' => 'server' ) ) );
+		$browser = PageModel::fromArray( array_merge( $this->payload(), array( 'observed_via' => 'browser' ) ) );
+		$this->assertSame( $server->inputHash(), $browser->inputHash() );
+
+		$constructed = new PageModel( url: 'https://example.test/page', observedVia: 'browser' );
+		$this->assertSame( 'browser', $constructed->observedVia );
+		$this->assertSame( 'browser', $constructed->toArray()['observed_via'] );
+	}
+
 	/**
 	 * @return array<string, mixed>
 	 */
@@ -94,6 +116,7 @@ final class PageModelRoundTripTest extends TestCase {
 			'content_selector_used' => 'main',
 			'rendered_at'           => '2026-10-17T00:00:00+00:00',
 			'page_type'             => 'post',
+			'observed_via'          => 'browser',
 		);
 	}
 }

@@ -21,6 +21,8 @@
       "put": { "summary": "Save SEO fields", "responses": { "200": { "description": "SEO fields" } } }
     },
     "/seostudio/v1/posts/{post_id}/model": { "post": { "summary": "Preview unsaved content", "responses": { "200": { "description": "Page model" } } } },
+    "/seostudio/v1/posts/{post_id}/observe-token": { "post": { "summary": "Issue a single-use browser observation token", "responses": { "200": { "description": "Observation URL and expiry" } } } },
+    "/seostudio/v1/posts/{post_id}/observation": { "post": { "summary": "Ingest browser-observed HTML for a published page", "responses": { "200": { "description": "Page record" }, "400": { "description": "Refused response or unpublished post" }, "403": { "description": "Invalid, expired, or reused token" } } } },
     "/seostudio/v1/keyphrases/usage": { "get": { "summary": "Keyphrase usage", "responses": { "200": { "description": "Posts" } } } },
     "/seostudio/v1/architecture": { "get": { "summary": "Internal-link architecture report", "responses": { "200": { "description": "Inventory, link graph, and incomplete-crawl state" } } } },
     "/seostudio/v1/architecture/aliases": { "post": { "summary": "Trust or forget a host alias", "responses": { "200": { "description": "Alias updated" } } } },

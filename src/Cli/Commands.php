@@ -109,6 +109,8 @@ final class Commands {
 			'GET /seostudio/v1/posts/{post_id}/seo',
 			'PUT /seostudio/v1/posts/{post_id}/seo',
 			'POST /seostudio/v1/posts/{post_id}/model',
+			'POST /seostudio/v1/posts/{post_id}/observe-token',
+			'POST /seostudio/v1/posts/{post_id}/observation',
 			'GET /seostudio/v1/posts/{post_id}/topic',
 			'PUT /seostudio/v1/posts/{post_id}/topic',
 			'GET /seostudio/v1/keyphrases/usage',

@@ -5,10 +5,9 @@ import {
 	SelectControl,
 	TextControl,
 } from '@wordpress/components';
-import { createRoot, useEffect, useState } from '@wordpress/element';
+import { createRoot, useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
-	analysePost,
 	cancelAudit,
 	fetchAudit,
 	fetchPages,
@@ -23,6 +22,7 @@ import {
 	type PageListItem,
 	type StudioSettings,
 } from '../shared/api';
+import { checkPublishedPage } from '../shared/observe';
 import { assessmentTitle } from '../shared/ui/assessment-labels';
 import {
 	dashboardFirstRun,
@@ -33,6 +33,12 @@ import {
 import { scoreStateLabel, suggestionForState } from './score-state';
 import { RunProgress } from '../shared/ui/RunProgress';
 import { EvidenceLights } from '../shared/ui/EvidenceLights';
+import {
+	BulkObserver,
+	BulkObserveProgress,
+	collectSitePages,
+	type BulkObserveState,
+} from './bulk-observe';
 import { UpgradeNoticeBanner } from './upgrade-notice';
 import '../shared/ui/style.css';
 import {
@@ -77,9 +83,19 @@ export function Dashboard() {
 		| 'priorities'
 	>( sectionView );
 	const [ run, setRun ] = useState< AuditRun | null >( null );
+	const [ bulkState, setBulkState ] = useState< BulkObserveState | null >(
+		null
+	);
+	const bulkRunnerRef = useRef< BulkObserver | null >( null );
 	const [ listTick, setListTick ] = useState( 0 );
 	const [ scoreState, setScoreState ] = useState( initialScoreState );
 	const [ visibility, setVisibility ] = useState( initialVisibility );
+
+	useEffect( () => {
+		return () => {
+			bulkRunnerRef.current?.cancel();
+		};
+	}, [] );
 
 	useEffect( () => {
 		fetchCapabilities()
@@ -270,10 +286,10 @@ export function Dashboard() {
 	async function checkPublished( item: PageListItem ) {
 		setNotice( __( 'Checking the published page.', 'seo-studio' ) );
 		try {
-			await analysePost( item.object_id, {
-				mode: 'live',
-				...( item.keyphrase ? { keyphrase: item.keyphrase } : {} ),
-			} );
+			await checkPublishedPage(
+				item.object_id,
+				item.keyphrase ? { keyphrase: item.keyphrase } : {}
+			);
 			setNotice( __( 'The published page was checked.', 'seo-studio' ) );
 			setListTick( ( current ) => current + 1 );
 		} catch ( caught ) {
@@ -286,6 +302,55 @@ export function Dashboard() {
 					  );
 			setNotice( message );
 		}
+	}
+
+	async function startBulkObserve() {
+		if (
+			bulkState &&
+			( bulkState.status === 'running' || bulkState.status === 'paused' )
+		) {
+			return;
+		}
+		setNotice( '' );
+		try {
+			const targets = await collectSitePages();
+			if ( targets.length === 0 ) {
+				setNotice(
+					__( 'No stored pages are ready to check.', 'seo-studio' )
+				);
+				return;
+			}
+			const runner = new BulkObserver( targets, {
+				onUpdate: ( next ) => {
+					setBulkState( next );
+				},
+			} );
+			bulkRunnerRef.current = runner;
+			await runner.start();
+			setListTick( ( current ) => current + 1 );
+		} catch ( caught ) {
+			const message =
+				caught && typeof caught === 'object' && 'message' in caught
+					? String( ( caught as { message: string } ).message )
+					: __(
+							'The published pages could not be checked.',
+							'seo-studio'
+					  );
+			setNotice( message );
+		}
+	}
+
+	function pauseBulkObserve() {
+		bulkRunnerRef.current?.pause();
+	}
+
+	function resumeBulkObserve() {
+		bulkRunnerRef.current?.resume();
+	}
+
+	function stopBulkObserve() {
+		bulkRunnerRef.current?.cancel();
+		setListTick( ( current ) => current + 1 );
 	}
 
 	async function dismissUpgrade() {
@@ -674,18 +739,22 @@ export function Dashboard() {
 										? __( 'Pages', 'seo-studio' )
 										: __( 'All pages', 'seo-studio' ) }
 								</h2>
-								{ capabilities?.manage ? (
+								{ capabilities?.manage ||
+								capabilities?.edit_posts ? (
 									<p className="seostudio-actions">
-										<Button
-											variant="primary"
-											onClick={ reanalyse }
-										>
-											{ __(
-												'Refresh content analysis',
-												'seo-studio'
-											) }
-										</Button>
-										{ run &&
+										{ capabilities?.manage ? (
+											<Button
+												variant="primary"
+												onClick={ reanalyse }
+											>
+												{ __(
+													'Refresh content analysis',
+													'seo-studio'
+												) }
+											</Button>
+										) : null }
+										{ capabilities?.manage &&
+										run &&
 										( run.status === 'queued' ||
 											run.status === 'running' ) ? (
 											<Button
@@ -696,6 +765,45 @@ export function Dashboard() {
 													'Cancel audit',
 													'seo-studio'
 												) }
+											</Button>
+										) : null }
+										<Button
+											variant="secondary"
+											disabled={
+												bulkState?.status ===
+													'running' ||
+												bulkState?.status === 'paused'
+											}
+											onClick={ startBulkObserve }
+										>
+											{ __(
+												'Check published pages',
+												'seo-studio'
+											) }
+										</Button>
+										{ bulkState?.status === 'running' ? (
+											<Button
+												variant="secondary"
+												onClick={ pauseBulkObserve }
+											>
+												{ __( 'Pause', 'seo-studio' ) }
+											</Button>
+										) : null }
+										{ bulkState?.status === 'paused' ? (
+											<Button
+												variant="secondary"
+												onClick={ resumeBulkObserve }
+											>
+												{ __( 'Resume', 'seo-studio' ) }
+											</Button>
+										) : null }
+										{ bulkState?.status === 'running' ||
+										bulkState?.status === 'paused' ? (
+											<Button
+												variant="secondary"
+												onClick={ stopBulkObserve }
+											>
+												{ __( 'Stop', 'seo-studio' ) }
 											</Button>
 										) : null }
 									</p>
@@ -715,6 +823,9 @@ export function Dashboard() {
 										total={ run.total ?? 0 }
 										message={ auditMessage( run ) }
 									/>
+								) : null }
+								{ bulkState ? (
+									<BulkObserveProgress state={ bulkState } />
 								) : null }
 								<div className="seostudio-toolbar">
 									<TextControl

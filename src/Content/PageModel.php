@@ -55,7 +55,8 @@ final class PageModel {
 		public readonly string $descriptionEvidence = 'observed',
 		public readonly string $robotsMeta = '',
 		public readonly string $robotsHttp = '',
-		public readonly string $linkSourceHash = ''
+		public readonly string $linkSourceHash = '',
+		public readonly string $observedVia = ''
 	) {}
 
 	/**
@@ -107,7 +108,8 @@ final class PageModel {
 			descriptionEvidence: $this->descriptionEvidence,
 			robotsMeta: $this->robotsMeta,
 			robotsHttp: $this->robotsHttp,
-			linkSourceHash: $this->linkSourceHash
+			linkSourceHash: $this->linkSourceHash,
+			observedVia: $this->observedVia
 		);
 	}
 
@@ -183,9 +185,13 @@ final class PageModel {
 			$document_h1       = array();
 		}
 
-		$has_css = $data['has_external_css'] ?? null;
-		$html    = $data['html_bytes'] ?? null;
-		$visible = $data['visible_text_bytes'] ?? null;
+		$has_css      = $data['has_external_css'] ?? null;
+		$html         = $data['html_bytes'] ?? null;
+		$visible      = $data['visible_text_bytes'] ?? null;
+		$observed_via = (string) ( $data['observed_via'] ?? '' );
+		if ( ! in_array( $observed_via, array( 'server', 'browser' ), true ) ) {
+			$observed_via = '';
+		}
 
 		return new self(
 			url: (string) ( $data['url'] ?? '' ),
@@ -218,7 +224,8 @@ final class PageModel {
 			descriptionEvidence: MetadataEvidence::known( array_key_exists( 'description_evidence', $data ) ? (string) $data['description_evidence'] : null, MetadataEvidence::OBSERVED ),
 			robotsMeta: (string) ( $data['robots_meta'] ?? '' ),
 			robotsHttp: (string) ( $data['robots_http'] ?? '' ),
-			linkSourceHash: (string) ( $data['link_source_hash'] ?? '' )
+			linkSourceHash: (string) ( $data['link_source_hash'] ?? '' ),
+			observedVia: $observed_via
 		);
 	}
 
@@ -260,6 +267,7 @@ final class PageModel {
 			'robots_meta'           => $this->robotsMeta,
 			'robots_http'           => $this->robotsHttp,
 			'link_source_hash'      => $this->linkSourceHash,
+			'observed_via'          => $this->observedVia,
 		);
 	}
 
@@ -268,7 +276,7 @@ final class PageModel {
 	 */
 	public function inputHash(): string {
 		$data = $this->toArray();
-		unset( $data['rendered_at'], $data['link_source_hash'] );
+		unset( $data['rendered_at'], $data['link_source_hash'], $data['observed_via'] );
 		if ( function_exists( 'wp_json_encode' ) ) {
 			$encoded = wp_json_encode( $data );
 		} else {

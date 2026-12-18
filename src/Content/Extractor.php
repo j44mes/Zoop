@@ -97,6 +97,7 @@ class Extractor {
 				'content_selector_used' => $root['selector'],
 				'rendered_at'           => gmdate( 'c' ),
 				'page_type'             => (string) ( $context['page_type'] ?? '' ),
+				'observed_via'          => (string) ( $context['observed_via'] ?? '' ),
 			)
 		);
 	}

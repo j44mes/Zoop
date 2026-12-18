@@ -14,6 +14,7 @@ use SEOStudio\Admin\Notices;
 use SEOStudio\Appearance\EditorMeta;
 use SEOStudio\Cli\Commands;
 use SEOStudio\Jobs\Scheduler;
+use SEOStudio\Observation\AnonymousRender;
 use SEOStudio\Output\HeadOutput;
 use SEOStudio\Rest\AppearanceController;
 use SEOStudio\Rest\ArchitectureController;
@@ -23,8 +24,9 @@ use SEOStudio\Rest\ContentScoresController;
 use SEOStudio\Rest\KeyphrasesController;
 use SEOStudio\Rest\MigrationsController;
 use SEOStudio\Rest\ModelController;
-use SEOStudio\Rest\OverlapController;
 use SEOStudio\Rest\NoticesController;
+use SEOStudio\Rest\ObservationController;
+use SEOStudio\Rest\OverlapController;
 use SEOStudio\Rest\PagesController;
 use SEOStudio\Rest\PostSeoController;
 use SEOStudio\Rest\RecommendationsController;
@@ -41,6 +43,7 @@ use SEOStudio\Storage\PublishedFreshness;
  */
 final class Plugin {
 	public static function boot(): void {
+		AnonymousRender::register();
 		add_action( 'init', array( self::class, 'init' ) );
 		add_action( 'rest_api_init', array( self::class, 'rest' ) );
 		add_filter( 'rest_request_after_callbacks', array( Responses::class, 'documentForbidden' ), 10, 3 );
@@ -81,6 +84,7 @@ final class Plugin {
 		( new AppearanceController() )->register();
 		( new KeyphrasesController() )->register();
 		( new ModelController() )->register();
+		( new ObservationController() )->register();
 		( new ContentScoresController() )->register();
 		( new AuditsController() )->register();
 		( new ArchitectureController() )->register();

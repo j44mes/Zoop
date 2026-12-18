@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace SEOStudio\Core;
 
+use SEOStudio\Jobs\FetchLive;
 use SEOStudio\Jobs\Scheduler;
 use SEOStudio\Scoring\OnPage\Ruleset;
 
@@ -32,6 +33,7 @@ final class Uninstaller {
 		delete_option( UpgradeNotice::OPTION );
 		delete_option( UpgradeNotice::PENDING );
 		delete_option( LegacyScoreNotice::OPTION );
+		delete_option( FetchLive::NOTICE_OPTION );
 		delete_option( 'seostudio_detected_plugins' );
 		delete_option( 'seostudio_search_import' );
 	}

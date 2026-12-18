@@ -41,12 +41,13 @@ final class LoopbackFetcher {
 	 * @param array<string, mixed> $context
 	 */
 	public function fetch( string $url, array $context = array() ): PageModel {
-		$home                   = function_exists( 'home_url' ) ? (string) home_url( '/' ) : (string) ( $context['home_url'] ?? '' );
-		$response               = $this->download( $url, $home, 0 );
-		$html                   = $response['body'];
-		$context['http_robots'] = $response['robots'];
-		$context['render_mode'] = 'live';
-		$context['url']         = $url;
+		$home                    = function_exists( 'home_url' ) ? (string) home_url( '/' ) : (string) ( $context['home_url'] ?? '' );
+		$response                = $this->download( $url, $home, 0 );
+		$html                    = $response['body'];
+		$context['http_robots']  = $response['robots'];
+		$context['render_mode']  = 'live';
+		$context['observed_via'] = 'server';
+		$context['url']          = $url;
 		if ( ! array_key_exists( 'is_https', $context ) ) {
 			$context['is_https'] = str_starts_with( strtolower( $url ), 'https://' );
 		}
