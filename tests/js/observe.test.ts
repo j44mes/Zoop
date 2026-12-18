@@ -66,7 +66,7 @@ describe( 'browser observation client', () => {
 			method: 'GET',
 			credentials: 'include',
 			cache: 'no-store',
-			redirect: 'manual',
+			redirect: 'follow',
 			signal: undefined,
 		} );
 		expect( mockedApiFetch ).toHaveBeenNthCalledWith( 1, {
@@ -87,7 +87,90 @@ describe( 'browser observation client', () => {
 		} );
 	} );
 
-	it( 'does not follow redirects and rejects opaqueredirect', async () => {
+	it( 'follows a same-origin redirect that keeps the token and posts the clean final_url', async () => {
+		const token =
+			'12.1.9999999999.' + 'a'.repeat( 32 ) + '.' + 'b'.repeat( 64 );
+		const expectedRecord = { page_id: 7, render_mode: 'live', scores: [] };
+		mockedApiFetch
+			.mockResolvedValueOnce( {
+				url: `http://localhost:8888/sample?seostudio_observe=${ token }`,
+				token,
+				expires_in: 120,
+			} )
+			.mockResolvedValueOnce( expectedRecord );
+		( global.fetch as jest.Mock ).mockResolvedValueOnce( {
+			type: 'basic',
+			status: 200,
+			redirected: true,
+			url: `http://localhost:8888/sample/?seostudio_observe=${ token }`,
+			headers: { get: () => null },
+			text: async () => '<html><body><main>Hello</main></body></html>',
+		} );
+
+		const record = await observePage( 12 );
+
+		expect( record ).toEqual( expectedRecord );
+		expect( mockedApiFetch ).toHaveBeenNthCalledWith( 2, {
+			path: '/seostudio/v1/posts/12/observation',
+			method: 'POST',
+			data: expect.objectContaining( {
+				final_url: 'http://localhost:8888/sample/',
+				status: 200,
+			} ),
+		} );
+	} );
+
+	it( 'refuses a same-origin redirect that drops the token', async () => {
+		const token =
+			'12.1.9999999999.' + 'a'.repeat( 32 ) + '.' + 'b'.repeat( 64 );
+		mockedApiFetch.mockResolvedValueOnce( {
+			url: `http://localhost:8888/sample?seostudio_observe=${ token }`,
+			token,
+			expires_in: 120,
+		} );
+		( global.fetch as jest.Mock ).mockResolvedValueOnce( {
+			type: 'basic',
+			status: 200,
+			redirected: true,
+			url: 'http://localhost:8888/sample/',
+			headers: { get: () => null },
+			text: async () =>
+				'<html><body><main>Signed in view</main></body></html>',
+		} );
+
+		await expect( observePage( 12 ) ).rejects.toMatchObject( {
+			code: 'seostudio_fetch_blocked',
+			data: { reason: 'unsafe_target' },
+		} );
+		expect( mockedApiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'refuses a redirect that ends on another origin', async () => {
+		const token =
+			'12.1.9999999999.' + 'a'.repeat( 32 ) + '.' + 'b'.repeat( 64 );
+		mockedApiFetch.mockResolvedValueOnce( {
+			url: `http://localhost:8888/sample/?seostudio_observe=${ token }`,
+			token,
+			expires_in: 120,
+		} );
+		( global.fetch as jest.Mock ).mockResolvedValueOnce( {
+			type: 'basic',
+			status: 200,
+			redirected: true,
+			url: `https://elsewhere.example/sample/?seostudio_observe=${ token }`,
+			headers: { get: () => null },
+			text: async () =>
+				'<html><body><main>Other site</main></body></html>',
+		} );
+
+		await expect( observePage( 12 ) ).rejects.toMatchObject( {
+			code: 'seostudio_fetch_blocked',
+			data: { reason: 'unsafe_target' },
+		} );
+		expect( mockedApiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'rejects an opaqueredirect response', async () => {
 		const token =
 			'12.1.9999999999.' + 'a'.repeat( 32 ) + '.' + 'b'.repeat( 64 );
 		mockedApiFetch.mockResolvedValueOnce( {

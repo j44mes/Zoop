@@ -105,7 +105,11 @@ export async function observePage(
 		method: 'GET',
 		credentials: 'include',
 		cache: 'no-store',
-		redirect: 'manual',
+		// Follow same-origin redirects (a missing trailing slash, a renamed
+		// slug) and check where they end. A redirect to another origin, such as
+		// http to https or www to the bare host, cannot be read here and is
+		// refused below or by the browser; checkPublishedPage then falls back.
+		redirect: 'follow',
 		signal: options.signal,
 	} );
 
@@ -130,6 +134,22 @@ export async function observePage(
 			code: 'seostudio_fetch_blocked',
 			message: __(
 				"Couldn't check the published page. Zoop refused the address because it is not a safe target on this site.",
+				'seo-studio'
+			),
+			data: { reason: 'unsafe_target', status: 400 },
+		};
+	}
+
+	// A redirect that drops the observation token would render the page for
+	// the signed-in editor instead of a visitor, so that result is refused.
+	if (
+		response.redirected &&
+		parsedFinal.searchParams.get( 'seostudio_observe' ) !== token
+	) {
+		throw {
+			code: 'seostudio_fetch_blocked',
+			message: __(
+				"Couldn't check the published page. The page redirected and lost Zoop's one-time check pass, so it could not be read as a visitor sees it.",
 				'seo-studio'
 			),
 			data: { reason: 'unsafe_target', status: 400 },
