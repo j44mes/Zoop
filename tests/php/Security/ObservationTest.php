@@ -138,30 +138,36 @@ final class ObservationTest extends WP_UnitTestCase {
 			)
 		);
 
-		foreach ( array( $draft_id, $private_id ) as $hidden_id ) {
-			wp_set_current_user( $this->adminId );
-			$token                             = ObserveToken::issue( $hidden_id, $this->adminId );
-			$_GET[ ObserveToken::QUERY_ARG ]   = $token;
-			$determined_user                   = apply_filters( 'determine_current_user', $this->adminId );
+		$auth_filter = fn (): int => $this->adminId;
+		add_filter( 'determine_current_user', $auth_filter, 30 );
+		try {
+			foreach ( array( $draft_id, $private_id ) as $hidden_id ) {
+				wp_set_current_user( $this->adminId );
+				$token                           = ObserveToken::issue( $hidden_id, $this->adminId );
+				$_GET[ ObserveToken::QUERY_ARG ] = $token;
+				$determined_user                 = apply_filters( 'determine_current_user', false );
 
-			$this->assertSame( 0, $determined_user );
-			$this->assertTrue( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE );
-			$this->assertFalse( apply_filters( 'show_admin_bar', true ) );
-			// Never elevates an anonymous visitor either.
-			$this->assertSame( 0, apply_filters( 'determine_current_user', 0 ) );
+				$this->assertSame( 0, $determined_user );
+				$this->assertTrue( defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE );
+				$this->assertFalse( apply_filters( 'show_admin_bar', true ) );
+				// Never elevates an anonymous visitor either.
+				$this->assertSame( 0, AnonymousRender::determineCurrentUser( 0 ) );
 
-			wp_set_current_user( (int) $determined_user );
-			$this->go_to( (string) get_permalink( $hidden_id ) );
+				wp_set_current_user( (int) $determined_user );
+				$this->go_to( (string) get_permalink( $hidden_id ) );
 
-			$this->assertTrue( $GLOBALS['wp_query']->is_404() );
-			$this->assertFalse( $GLOBALS['wp_query']->have_posts() );
+				$this->assertTrue( $GLOBALS['wp_query']->is_404() );
+				$this->assertFalse( $GLOBALS['wp_query']->have_posts() );
+			}
+
+			// A forged token never modifies the determined user.
+			$_GET[ ObserveToken::QUERY_ARG ] = 'forged.token';
+			$this->assertFalse( AnonymousRender::hasValidToken() );
+			$this->assertSame( $this->adminId, apply_filters( 'determine_current_user', false ) );
+			$this->assertSame( 0, AnonymousRender::determineCurrentUser( 0 ) );
+		} finally {
+			remove_filter( 'determine_current_user', $auth_filter, 30 );
 		}
-
-		// A forged token never modifies the determined user.
-		$_GET[ ObserveToken::QUERY_ARG ] = 'forged.token';
-		$this->assertFalse( AnonymousRender::hasValidToken() );
-		$this->assertSame( $this->adminId, apply_filters( 'determine_current_user', $this->adminId ) );
-		$this->assertSame( 0, apply_filters( 'determine_current_user', 0 ) );
 	}
 
 	public function test_oversized_body_is_refused(): void {
