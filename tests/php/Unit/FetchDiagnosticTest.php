@@ -16,6 +16,7 @@ use SEOStudio\Content\FetchFailure;
 use SEOStudio\Content\FetchPolicy;
 use SEOStudio\Content\LoopbackFetcher;
 use SEOStudio\Content\ProtectionPage;
+use SEOStudio\Scoring\OnPage\Scorer;
 
 /**
  * Challenge pages are refused before extraction. Ordinary pages are not.
@@ -193,6 +194,93 @@ final class FetchDiagnosticTest extends TestCase {
 		$this->assertStringNotContainsString( 'protection_page', $protection['retained_notice'] );
 		$this->assertSame( $protection['retained_notice'], $fallback['retained_notice'] );
 		$this->assertSame( '', $fallback['fetch_guidance_url'] );
+	}
+
+	public function testNormalCloudflarePageWithChallengePlatformScriptIsScored(): void {
+		$html = '<!DOCTYPE html><html><head><title>Rank tracker guide for teams</title>'
+			. '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></head>'
+			. '<body><main><h1>Rank tracker guide</h1>'
+			. '<p>Use a rank tracker to follow search positions across your key landing pages.</p></main></body></html>';
+
+		$this->assertFalse( ProtectionPage::isChallenge( $html ) );
+		$model = $this->fetched( 200, $html );
+		$score = ( new Scorer() )->score( $model, 'rank tracker' );
+		$this->assertStringContainsString( 'Use a rank tracker', $model->bodyText );
+		$this->assertGreaterThan( 0, $score->earned );
+	}
+
+	public function testNormalCloudflarePageWithoutMainAndWithRealCopyIsNotBlocked(): void {
+		$copy = str_repeat( 'Helpful published content for visitors reading this article. ', 8 );
+		$html = '<!DOCTYPE html><html><head><title>Service overview</title>'
+			. '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></head>'
+			. '<body><div class="content"><h1>Service overview</h1><p>' . $copy . '</p></div></body></html>';
+
+		$this->assertFalse( ProtectionPage::isChallenge( $html ) );
+		$model = $this->fetched( 200, $html );
+		$this->assertStringContainsString( 'Helpful published content', $model->bodyText );
+	}
+
+	public function testRealCloudflareInterstitialsAndSiteGroundMarkersAreDetected(): void {
+		$just_a_moment = '<!DOCTYPE html><html><head><title>Just a moment...</title></head>'
+			. '<body><div id="challenge-running">Checking your browser.</div>'
+			. '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>';
+		$this->assertTrue( ProtectionPage::isChallenge( $just_a_moment ) );
+		$blocked = $this->refused( 403, $just_a_moment );
+		$this->assertSame( 'protection_page', $blocked->reason );
+		$this->assertSame( 403, $blocked->status );
+
+		$title_interstitial = '<!DOCTYPE html><html><head><title>Attention Required!</title></head>'
+			. '<body><main><div class="cf-challenge">Sorry, you have been blocked.</div></main></body></html>';
+		$this->assertTrue( ProtectionPage::isChallenge( $title_interstitial ) );
+
+		$thin_interstitial = '<!DOCTYPE html><html><head><title>Verify you are human</title></head>'
+			. '<body><div class="cf-challenge">Enable JavaScript and cookies to continue.</div>'
+			. '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>';
+		$this->assertTrue( ProtectionPage::isChallenge( $thin_interstitial ) );
+		$this->assertSame( 'protection_page', $this->refused( 200, $thin_interstitial )->reason );
+
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><body><div id="cf-browser-verification">Checking</div></body></html>' ) );
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><head><title>Attention Required! | Cloudflare</title></head><body>Blocked</body></html>' ) );
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><head><title>Just a moment...</title></head><body>Performance &amp; security by Cloudflare</body></html>' ) );
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><body><script src="/.well-known/sgcaptcha/"></script></body></html>' ) );
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><body><div class="sg-captcha">Verify</div></body></html>' ) );
+		$this->assertTrue( ProtectionPage::isChallenge( '<html><body>sgcaptcha</body></html>' ) );
+	}
+
+	public function testPresentationFallsBackToLastRenderedAtForLiveModeOnly(): void {
+		$GLOBALS['seostudio_date_format'] = 'j F Y';
+		try {
+			$manual_live = FetchFailure::presentation(
+				array(
+					'last_error'           => 'Blocked.',
+					'fetch_failure_reason' => 'protection_page',
+					'render_mode'          => 'live',
+					'last_fetched_at'      => '',
+					'verified_at'          => '',
+					'last_rendered_at'     => '2026-10-19 10:00:00',
+					'fetch_attempted_at'   => '2026-10-22 15:00:00',
+				)
+			);
+			$content_only = FetchFailure::presentation(
+				array(
+					'last_error'           => 'Blocked.',
+					'fetch_failure_reason' => 'protection_page',
+					'render_mode'          => 'content',
+					'last_fetched_at'      => '',
+					'verified_at'          => '',
+					'last_rendered_at'     => '2026-10-19 10:00:00',
+					'fetch_attempted_at'   => '2026-10-22 15:00:00',
+				)
+			);
+		} finally {
+			unset( $GLOBALS['seostudio_date_format'] );
+		}
+
+		$this->assertSame(
+			'Last checked successfully on 19 October 2026. The latest check on 22 October 2026 failed, so Zoop is still showing the earlier result.',
+			$manual_live['retained_notice']
+		);
+		$this->assertSame( '', $content_only['retained_notice'] );
 	}
 
 	public function testRetainedNoticeUsesTheApprovedSentence(): void {

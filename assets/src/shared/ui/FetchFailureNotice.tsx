@@ -34,6 +34,10 @@ export function FetchFailureNotice( {
 						rel="noreferrer"
 					>
 						{ __( 'How to let Zoop through', 'seo-studio' ) }
+						<span className="screen-reader-text">
+							{ ' ' }
+							{ __( '(opens in a new tab)', 'seo-studio' ) }
+						</span>
 					</a>
 				) : null }
 			</p>

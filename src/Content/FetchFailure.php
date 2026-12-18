@@ -122,15 +122,18 @@ final class FetchFailure {
 			);
 		}
 
-		$success = trim( (string) ( $row['last_fetched_at'] ?? '' ) );
-		if ( '' === $success ) {
-			$success = trim( (string) ( $row['verified_at'] ?? '' ) );
+		$successful_on = self::siteDate( (string) ( $row['last_fetched_at'] ?? '' ) );
+		if ( '' === $successful_on ) {
+			$successful_on = self::siteDate( (string) ( $row['verified_at'] ?? '' ) );
+		}
+		if ( '' === $successful_on && 'live' === (string) ( $row['render_mode'] ?? '' ) ) {
+			$successful_on = self::siteDate( (string) ( $row['last_rendered_at'] ?? '' ) );
 		}
 		$reason = (string) ( $row['fetch_failure_reason'] ?? '' );
 
 		return array(
 			'retained_notice'    => self::retainedNotice(
-				self::siteDate( $success ),
+				$successful_on,
 				self::siteDate( (string) ( $row['fetch_attempted_at'] ?? '' ) )
 			),
 			'fetch_guidance_url' => 'protection_page' === $reason ? self::GUIDANCE_URL : '',

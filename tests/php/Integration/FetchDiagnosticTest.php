@@ -277,6 +277,47 @@ final class FetchDiagnosticTest extends WP_UnitTestCase {
 		$this->assertNull( ( new \SEOStudio\Rest\PageRecord() )->full( (int) $page['id'] ) );
 	}
 
+	public function test_a_manually_checked_live_page_uses_last_rendered_at_when_blocked(): void {
+		$pages   = new PagesRepository();
+		$model   = new PageModel(
+			url: 'https://example.test/?p=' . $this->postId,
+			titleTag: 'Kept title',
+			bodyText: 'Kept body.',
+			renderMode: 'live'
+		);
+		$page_id = $pages->storeModel( $this->postId, $model, $model->inputHash() );
+		global $wpdb;
+		update_option( 'timezone_string', 'UTC' );
+		update_option( 'gmt_offset', '0' );
+		update_option( 'date_format', 'j F Y' );
+		$wpdb->update(
+			Tables::pages(),
+			array(
+				'render_mode'      => 'live',
+				'last_fetched_at'  => null,
+				'verified_at'      => null,
+				'last_rendered_at' => '2026-10-19 10:00:00',
+			),
+			array( 'id' => $page_id )
+		);
+
+		add_filter( 'post_link', array( $this, 'permalink' ) );
+		try {
+			$blocked = $this->controller( 202, (string) file_get_contents( dirname( __DIR__ ) . '/fixtures/siteground-protection.html' ) )->analyseObject( $this->request() );
+			$this->assertInstanceOf( \WP_Error::class, $blocked );
+			$failed  = $pages->find( $page_id );
+			$attempt = FetchFailure::siteDate( (string) $failed['fetch_attempted_at'] );
+			$notice  = 'Last checked successfully on 19 October 2026. The latest check on ' . $attempt . ' failed, so Zoop is still showing the earlier result.';
+			$this->assertSame( $notice, $blocked->get_error_data()['retained_notice'] );
+
+			$record = ( new \SEOStudio\Rest\PageRecord() )->full( $page_id );
+			$this->assertIsArray( $record );
+			$this->assertSame( $notice, $record['retained_notice'] );
+		} finally {
+			remove_filter( 'post_link', array( $this, 'permalink' ) );
+		}
+	}
+
 	public function permalink(): string {
 		return 'https://example.test/?p=' . $this->postId;
 	}

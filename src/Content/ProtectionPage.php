@@ -25,8 +25,6 @@ final class ProtectionPage {
 			'sg-captcha',
 			'/.well-known/sgcaptcha',
 			'cf-browser-verification',
-			'cf-challenge',
-			'challenge-platform',
 			'attention required! | cloudflare',
 		);
 		foreach ( $markers as $marker ) {
@@ -35,7 +33,44 @@ final class ProtectionPage {
 			}
 		}
 
-		return str_contains( $sample, 'just a moment' ) && str_contains( $sample, 'cloudflare' );
+		if ( str_contains( $sample, 'just a moment' ) && str_contains( $sample, 'cloudflare' ) ) {
+			return true;
+		}
+
+		if ( ! self::hasWeakCloudflareMarker( $sample ) ) {
+			return false;
+		}
+
+		return self::hasChallengeSignal( $sample );
+	}
+
+	/**
+	 * Weak Cloudflare markers can appear on normal proxied pages as well as challenges.
+	 */
+	private static function hasWeakCloudflareMarker( string $sample ): bool {
+		return str_contains( $sample, 'challenge-platform' ) || str_contains( $sample, 'cf-challenge' );
+	}
+
+	/**
+	 * Challenge signals that turn a weak Cloudflare marker into a confirmed interstitial.
+	 */
+	private static function hasChallengeSignal( string $sample ): bool {
+		if ( str_contains( $sample, 'just a moment' ) ) {
+			return true;
+		}
+
+		if ( 1 === preg_match( '#<title[^>]*>[^<]*(?:attention required|checking your browser)[^<]*</title>#', $sample ) ) {
+			return true;
+		}
+
+		if ( 1 === preg_match( '/<main(?:\s|>)/', $sample ) ) {
+			return false;
+		}
+
+		$without_code = (string) preg_replace( '#<(script|style)\b[^>]*>.*?</\1>#s', ' ', $sample );
+		$text         = trim( (string) preg_replace( '/\s+/', ' ', wp_strip_all_tags( $without_code ) ) );
+
+		return strlen( $text ) < 300;
 	}
 
 	/**
