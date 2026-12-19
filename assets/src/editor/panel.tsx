@@ -30,6 +30,7 @@ import {
 	fetchFailureDetail,
 	type FetchFailureDetail,
 } from '../shared/fetch-failure';
+import { checkPublishedPage } from '../shared/observe';
 import { AssessmentList } from '../shared/ui/AssessmentList';
 import { FetchFailureNotice } from '../shared/ui/FetchFailureNotice';
 import { assessmentTitle } from '../shared/ui/assessment-labels';
@@ -356,10 +357,13 @@ export function Panel( {
 		setError( '' );
 		setFetchFailure( null );
 		try {
-			const record = await analysePost( id, {
-				mode: nextMode,
-				keyphrase,
-			} );
+			const record =
+				nextMode === 'live'
+					? await checkPublishedPage( id, { keyphrase } )
+					: await analysePost( id, {
+							mode: nextMode,
+							keyphrase,
+					  } );
 			const score = record.scores.find(
 				( row ) => row.engine === 'onpage'
 			);

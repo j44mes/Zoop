@@ -79,6 +79,7 @@ final class FetchDiagnosticTest extends TestCase {
 		$model = $this->fetched( 200, '<html><head><title>About</title></head><body><main><p>Visible page.</p></main></body></html>' );
 
 		$this->assertStringContainsString( 'Visible page.', $model->bodyText );
+		$this->assertSame( 'server', $model->observedVia );
 	}
 
 	public function testMissingMainDoesNotBlockThePage(): void {

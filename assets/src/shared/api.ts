@@ -27,6 +27,7 @@ export interface PageModelResponse {
 	links?: Array< { href: string; anchor: string } >;
 	lang?: string;
 	render_mode?: string;
+	observed_via?: string;
 	content_selector_used?: string;
 	onpage?: OnPageScore | null;
 }

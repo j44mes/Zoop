@@ -21,7 +21,19 @@ use SEOStudio\Storage\ScoresRepository;
  * Nightly code-check fetches. Scheduled sweeps also support external queue runners.
  */
 final class FetchLive {
+	public const PROTECTION_STOP_THRESHOLD = 3;
+	public const NOTICE_OPTION             = 'seostudio_fetch_live_notice';
+	public const BROWSER_CHECK_MESSAGE     = 'use the browser check on this host';
+
 	public function __construct( private readonly LoopbackFetcher $fetcher = new LoopbackFetcher() ) {}
+
+	/**
+	 * Read the latest nightly host notice, if one was recorded.
+	 */
+	public static function notice(): string {
+		$value = get_option( self::NOTICE_OPTION, '' );
+		return is_string( $value ) ? $value : '';
+	}
 
 	/**
 	 * Start a sweep at the first published page.
@@ -29,13 +41,13 @@ final class FetchLive {
 	 * DISABLE_WP_CRON stops automatic spawning, not an external Action Scheduler runner.
 	 */
 	public function nightly(): void {
-		$this->queueFrom( 0 );
+		$this->queueFrom( 0, 0 );
 	}
 
 	/**
 	 * Queue the next five published pages after the cursor.
 	 */
-	public function queueFrom( int $cursor ): void {
+	public function queueFrom( int $cursor, int $protectionStreak = 0 ): void {
 		$ids = $this->nextIds( $cursor, 5 );
 		if ( array() === $ids ) {
 			return;
@@ -44,8 +56,9 @@ final class FetchLive {
 		Scheduler::enqueue(
 			'seostudio_fetch_live',
 			array(
-				'post_ids' => $ids,
-				'continue' => 1,
+				'post_ids'          => $ids,
+				'continue'          => 1,
+				'protection_streak' => $protectionStreak,
 			)
 		);
 	}
@@ -54,18 +67,34 @@ final class FetchLive {
 	 * Fetch each URL, pausing between them outside tests.
 	 *
 	 * A full batch with continuation queues the following IDs, including pages fetched before.
+	 * Stops after three consecutive protection_page failures and records a browser-check notice.
 	 *
 	 * @param int[] $postIds
 	 */
-	public function handle( array $postIds, bool $chain = false ): void {
+	public function handle( array $postIds, bool $chain = false, int $protectionStreak = 0 ): void {
 		$pages  = new PagesRepository();
 		$render = new Renderer();
 		$ids    = array_values( array_map( 'intval', $postIds ) );
+		$streak = max( 0, $protectionStreak );
 		foreach ( $ids as $index => $post_id ) {
 			if ( $index > 0 && ! Scheduler::inline() ) {
 				sleep( 2 );
 			}
-			$this->fetchOne( $post_id, $pages, $render );
+			$outcome = $this->fetchOne( $post_id, $pages, $render );
+			if ( 'protection_page' === $outcome ) {
+				++$streak;
+				if ( $streak >= self::PROTECTION_STOP_THRESHOLD ) {
+					update_option( self::NOTICE_OPTION, self::BROWSER_CHECK_MESSAGE, false );
+					return;
+				}
+			} elseif ( 'ok' === $outcome ) {
+				$streak = 0;
+				if ( '' !== self::notice() ) {
+					delete_option( self::NOTICE_OPTION );
+				}
+			} elseif ( 'error' === $outcome ) {
+				$streak = 0;
+			}
 		}
 
 		if ( ! $chain || count( $ids ) < 5 ) {
@@ -74,7 +103,7 @@ final class FetchLive {
 
 		$last = (int) $ids[ count( $ids ) - 1 ];
 		if ( $this->hasMore( $last ) ) {
-			$this->queueFrom( $last );
+			$this->queueFrom( $last, $streak );
 		}
 	}
 
@@ -101,10 +130,10 @@ final class FetchLive {
 		return array() !== $this->nextIds( $cursor, 1 );
 	}
 
-	private function fetchOne( int $postId, PagesRepository $pages, Renderer $render ): void {
+	private function fetchOne( int $postId, PagesRepository $pages, Renderer $render ): string {
 		$post = get_post( $postId );
 		if ( ! $post instanceof \WP_Post ) {
-			return;
+			return 'skipped';
 		}
 
 		try {
@@ -129,10 +158,13 @@ final class FetchLive {
 			$pages->markFetched( $page_id );
 			$stored = $pages->loadModel( $postId );
 			$this->score( $postId, $page_id, $stored instanceof PageModel ? $stored : $model );
+			return 'ok';
 		} catch ( FetchBlockedException $exception ) {
 			$pages->recordFetchFailure( $postId, $exception );
+			return 'protection_page' === $exception->reason ? 'protection_page' : 'error';
 		} catch ( \Throwable $exception ) {
 			$pages->recordError( $postId, $exception->getMessage() );
+			return 'error';
 		}
 	}
 

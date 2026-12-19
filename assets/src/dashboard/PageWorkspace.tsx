@@ -18,6 +18,7 @@ import {
 	fetchFailureDetail,
 	type FetchFailureDetail,
 } from '../shared/fetch-failure';
+import { checkPublishedPage } from '../shared/observe';
 import { FetchFailureNotice } from '../shared/ui/FetchFailureNotice';
 import { AssessmentList } from '../shared/ui/AssessmentList';
 import {
@@ -345,10 +346,15 @@ export function PageWorkspace() {
 		setBusy( nextMode );
 		setError( '' );
 		try {
-			const next = await analysePost( postId, {
-				mode: nextMode,
-				keyphrase: phrase.trim(),
-			} );
+			const next =
+				nextMode === 'live'
+					? await checkPublishedPage( postId, {
+							keyphrase: phrase.trim(),
+					  } )
+					: await analysePost( postId, {
+							mode: nextMode,
+							keyphrase: phrase.trim(),
+					  } );
 			setRecord( next );
 			setPendingFailure( null );
 			setTab( 'recommendations' );
