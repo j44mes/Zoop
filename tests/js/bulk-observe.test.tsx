@@ -27,8 +27,28 @@ jest.mock(
 import {
 	BulkObserver,
 	BulkObserveProgress,
+	collectSitePages,
 	type BulkObserveTarget,
 } from '../../assets/src/dashboard/bulk-observe';
+import type { PageList, PageListItem } from '../../assets/src/shared/api';
+
+function listItem( overrides: Partial< PageListItem > ): PageListItem {
+	return {
+		page_id: 1,
+		object_id: 10,
+		title: 'About us',
+		url: 'https://example.test/about-us/',
+		edit_url: 'https://example.test/wp-admin/post.php?post=10&action=edit',
+		keyphrase: '',
+		onpage: { score: null, denominator: null },
+		seo_rating: null,
+		readability_rating: null,
+		top_issue: '',
+		last_rendered_at: null,
+		last_error: null,
+		...overrides,
+	};
+}
 
 describe( 'BulkObserver', () => {
 	it( 'checks two pages at a time and supports pause and resume', async () => {
@@ -88,7 +108,55 @@ describe( 'BulkObserver', () => {
 		expect( finalState.failed ).toBe( 0 );
 	} );
 
-	it( 'renders progress with RunProgress', () => {
+	it( 'collects edit_url from the page list and keeps it on recorded failures', async () => {
+		const targets = await collectSitePages(
+			async (): Promise< PageList > => ( {
+				items: [
+					listItem( {
+						page_id: 1,
+						object_id: 10,
+						title: 'About us',
+						edit_url:
+							'https://example.test/wp-admin/post.php?post=10&action=edit',
+					} ),
+					listItem( {
+						page_id: 2,
+						object_id: 11,
+						title: 'Contact',
+						edit_url: '',
+					} ),
+				],
+				total: 2,
+				pages: 1,
+			} )
+		);
+
+		const runner = new BulkObserver( targets, {
+			observe: async ( target ) => {
+				if ( target.postId === 10 ) {
+					throw {
+						code: 'seostudio_not_published',
+						message: 'Publish first.',
+					};
+				}
+			},
+		} );
+
+		const finalState = await runner.start();
+		expect( finalState.succeeded ).toBe( 1 );
+		expect( finalState.failed ).toBe( 1 );
+		expect( finalState.failures ).toEqual( [
+			{
+				postId: 10,
+				title: 'About us',
+				message: 'Publish first.',
+				editUrl:
+					'https://example.test/wp-admin/post.php?post=10&action=edit',
+			},
+		] );
+	} );
+
+	it( 'renders progress with RunProgress and omits the failure list when none failed', () => {
 		const html = renderToStaticMarkup(
 			<BulkObserveProgress
 				state={ {
@@ -105,5 +173,45 @@ describe( 'BulkObserver', () => {
 		expect( html ).toContain( 'seostudio-progress' );
 		expect( html ).toContain( 'Checking published pages: 2 of 4.' );
 		expect( html ).toContain( 'width:50%' );
+		expect( html ).not.toContain( 'seostudio-bulk-failures' );
+	} );
+
+	it( 'counts successes in the done wording and lists failed pages with editor links', () => {
+		const html = renderToStaticMarkup(
+			<BulkObserveProgress
+				state={ {
+					status: 'done',
+					total: 26,
+					processed: 26,
+					succeeded: 23,
+					failed: 3,
+					failures: [
+						{
+							postId: 10,
+							title: 'About us',
+							message: 'Publish first.',
+							editUrl:
+								'https://example.test/wp-admin/post.php?post=10&action=edit',
+						},
+						{
+							postId: 42,
+							title: 'Pricing',
+							message:
+								"Couldn't check the published page. The host refused the request (HTTP 403).",
+						},
+					],
+				} }
+			/>
+		);
+
+		expect( html ).toContain(
+			'Checked 23 of 26 pages. 3 could not be checked.'
+		);
+		expect( html ).toContain(
+			'<a href="https://example.test/wp-admin/post.php?post=10&amp;action=edit">About us</a>: Publish first.'
+		);
+		expect( html ).toContain(
+			'<a href="post.php?post=42&amp;action=edit">Pricing</a>: Couldn&#x27;t check the published page. The host refused the request (HTTP 403).'
+		);
 	} );
 } );

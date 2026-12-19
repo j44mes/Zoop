@@ -10,12 +10,14 @@ export interface BulkObserveTarget {
 	postId: number;
 	title: string;
 	keyphrase?: string;
+	editUrl?: string;
 }
 
 export interface BulkObserveFailure {
 	postId: number;
 	title: string;
 	message: string;
+	editUrl?: string;
 }
 
 export type BulkObserveStatus =
@@ -45,6 +47,10 @@ function errorMessageOf( error: unknown ): string {
 		return String( ( error as { message: unknown } ).message );
 	}
 	return __( 'The published page could not be checked.', 'seo-studio' );
+}
+
+function failureEditUrl( failure: BulkObserveFailure ): string {
+	return failure.editUrl || `post.php?post=${ failure.postId }&action=edit`;
 }
 
 /**
@@ -77,6 +83,7 @@ export async function collectSitePages(
 				postId: item.object_id,
 				title: item.title || __( 'Untitled', 'seo-studio' ),
 				keyphrase: item.keyphrase || undefined,
+				editUrl: item.edit_url || undefined,
 			} );
 		}
 		page += 1;
@@ -223,6 +230,7 @@ export class BulkObserver {
 					postId: target.postId,
 					title: target.title,
 					message: errorMessageOf( caught ),
+					editUrl: target.editUrl,
 				} );
 			} finally {
 				this.processed += 1;
@@ -272,17 +280,20 @@ export function bulkObserveMessage( state: BulkObserveState ): string {
 	if ( state.status === 'done' ) {
 		if ( state.failed > 0 ) {
 			return sprintf(
-				/* translators: 1: checked count, 2: total count, 3: failed count. */
-				__( 'Checked %1$d of %2$d pages (%3$d failed).', 'seo-studio' ),
-				state.processed,
+				/* translators: 1: succeeded count, 2: total count, 3: failed count. */
+				__(
+					'Checked %1$d of %2$d pages. %3$d could not be checked.',
+					'seo-studio'
+				),
+				state.succeeded,
 				state.total,
 				state.failed
 			);
 		}
 		return sprintf(
-			/* translators: 1: checked count, 2: total count. */
+			/* translators: 1: succeeded count, 2: total count. */
 			__( 'Checked %1$d of %2$d pages.', 'seo-studio' ),
-			state.processed,
+			state.succeeded,
 			state.total
 		);
 	}
@@ -301,9 +312,37 @@ export function bulkObserveMessage( state: BulkObserveState ): string {
  * @param props.state Current bulk-observation state.
  */
 export function BulkObserveProgress( { state }: { state: BulkObserveState } ) {
-	return createElement( RunProgress, {
+	const progress = createElement( RunProgress, {
 		processed: state.processed,
 		total: state.total,
 		message: bulkObserveMessage( state ),
 	} );
+
+	if ( state.failed <= 0 || state.failures.length === 0 ) {
+		return progress;
+	}
+
+	const items = state.failures.map( ( failure ) =>
+		createElement(
+			'li',
+			{ key: failure.postId },
+			createElement(
+				'a',
+				{ href: failureEditUrl( failure ) },
+				failure.title
+			),
+			`: ${ failure.message }`
+		)
+	);
+
+	return createElement(
+		'div',
+		{ className: 'seostudio-bulk-observe' },
+		progress,
+		createElement(
+			'ul',
+			{ className: 'seostudio-bulk-failures' },
+			...items
+		)
+	);
 }
